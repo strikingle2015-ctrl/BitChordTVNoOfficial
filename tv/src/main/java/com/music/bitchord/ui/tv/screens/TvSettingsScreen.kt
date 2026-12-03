@@ -37,10 +37,16 @@ import com.music.bitchord.ui.tv.components.TvChromePinned
 import com.music.bitchord.ui.tv.components.TvListHeader
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.dialogs.TvAboutDialog
+import com.music.bitchord.ui.tv.dialogs.TvBitPerfectDialog
+import com.music.bitchord.ui.tv.dialogs.TvDiscordDialog
 import com.music.bitchord.ui.tv.dialogs.TvEqualizerDialog
+import com.music.bitchord.ui.tv.dialogs.TvListenTogetherDialog
 import com.music.bitchord.ui.tv.dialogs.TvLyricsSourcesDialog
 import com.music.bitchord.ui.tv.dialogs.TvRefreshRateDialog
 import com.music.bitchord.ui.tv.dialogs.TvScrobbleDialog
+import com.music.bitchord.ui.tv.dialogs.TvSourcesDialog
+import com.music.bitchord.ui.tv.dialogs.TvSpotifyDialog
+import com.music.bitchord.ui.tv.dialogs.TvSpotifyImportDialog
 import com.music.bitchord.data.settings.TvPlayerStyle
 import com.music.bitchord.ui.tv.dialogs.TvThemeDialog
 import com.music.bitchord.ui.tv.dialogs.TvUpdateDialog
@@ -50,8 +56,10 @@ import com.music.bitchord.ui.tv.theme.TvDimensions
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 
-// Discord Rich Presence is hidden on TV for now; TvDiscordDialog is kept for when it returns.
-private enum class SettingsSheet { Theme, RefreshRate, Equalizer, Scrobbling, LyricsSources, Update, About }
+private enum class SettingsSheet {
+    Theme, RefreshRate, Equalizer, BitPerfect, Sources, Scrobbling, Discord, ListenTogether,
+    Spotify, SpotifyImport, LyricsSources, Update, About
+}
 
 private const val DefaultBlurb = "Playback, sound and display preferences for BitChord on this TV."
 
@@ -80,6 +88,7 @@ fun TvSettingsScreen(
     val spatial by TvSettings.spatialAudioEnabled.collectAsState()
     val loudness by AppSettings.loudnessNormalization.collectAsState()
     val usbDac by AppSettings.preferUsbDac.collectAsState()
+    val bitPerfectMode by AppSettings.bitPerfectMode.collectAsState()
     val syncedLyrics by AppSettings.syncedLyrics.collectAsState()
     val lyricsSources by AppSettings.lyricsSources.collectAsState()
     val canvas by AppSettings.animatedCanvas.collectAsState()
@@ -91,6 +100,9 @@ fun TvSettingsScreen(
     val refreshRate by TvRefreshRateController.preference.collectAsState()
     val reduceMotion by AppSettings.reduceAnimation.collectAsState()
     val reduceTransparency by AppSettings.reduceDynamicBlur.collectAsState()
+    val discordRpcEnabled by AppSettings.discordRpcEnabled.collectAsState()
+    val partyState by com.music.bitchord.data.listentogether.ListenTogether.state.collectAsState()
+    val spotifyConnected by AppSettings.spotifySpdcToken.collectAsState()
 
     var blurb by remember { mutableStateOf(DefaultBlurb) }
     var sheet by remember { mutableStateOf<SettingsSheet?>(null) }
@@ -229,6 +241,23 @@ fun TvSettingsScreen(
                     onClick = { AppSettings.setPreferUsbDac(!usbDac) },
                 )
             }
+            item {
+                TvListRow(
+                    title = "Bit-Perfect Output",
+                    value = bitPerfectLabel(bitPerfectMode),
+                    onFocused = { blurb = "Sends lossless tracks to a DAC unchanged, bypassing the equalizer, loudness and crossfade." },
+                    onClick = { sheet = SettingsSheet.BitPerfect },
+                )
+            }
+
+            item { TvListHeader("Sources") }
+            item {
+                TvListRow(
+                    title = "Sources",
+                    onFocused = { blurb = "Addons and indexes BitChord also searches and streams from, before YouTube Music." },
+                    onClick = { sheet = SettingsSheet.Sources },
+                )
+            }
 
             item { TvListHeader("Now Playing") }
             item {
@@ -337,6 +366,37 @@ fun TvSettingsScreen(
                     onClick = { sheet = SettingsSheet.Scrobbling },
                 )
             }
+            item {
+                TvListRow(
+                    title = "Discord",
+                    value = onOff(discordRpcEnabled),
+                    onFocused = { blurb = "Shows what's playing in your Discord status." },
+                    onClick = { sheet = SettingsSheet.Discord },
+                )
+            }
+            item {
+                TvListRow(
+                    title = "Listen Together",
+                    value = if (partyState.inParty) "In a Party" else null,
+                    onFocused = { blurb = "Host or join a party so every device in the room hears the same music, in sync." },
+                    onClick = { sheet = SettingsSheet.ListenTogether },
+                )
+            }
+            item {
+                TvListRow(
+                    title = "Spotify Canvas",
+                    value = if (spotifyConnected.isNotBlank()) "Connected" else null,
+                    onFocused = { blurb = "The short looping video some tracks show behind Now Playing." },
+                    onClick = { sheet = SettingsSheet.Spotify },
+                )
+            }
+            item {
+                TvListRow(
+                    title = "Import from Spotify",
+                    onFocused = { blurb = "Paste a Spotify playlist link to match it on YouTube Music and keep it." },
+                    onClick = { sheet = SettingsSheet.SpotifyImport },
+                )
+            }
 
             item { TvListHeader("General") }
             if (update != null) {
@@ -371,7 +431,20 @@ fun TvSettingsScreen(
         SettingsSheet.Theme -> TvThemeDialog(onDismiss = { sheet = null })
         SettingsSheet.RefreshRate -> TvRefreshRateDialog(onDismiss = { sheet = null })
         SettingsSheet.Equalizer -> TvEqualizerDialog(onDismiss = { sheet = null })
+        SettingsSheet.BitPerfect -> TvBitPerfectDialog(onDismiss = { sheet = null })
+        SettingsSheet.Sources -> TvSourcesDialog(onDismiss = { sheet = null })
         SettingsSheet.Scrobbling -> TvScrobbleDialog(onDismiss = { sheet = null })
+        SettingsSheet.Discord -> TvDiscordDialog(onDismiss = { sheet = null })
+        SettingsSheet.ListenTogether -> TvListenTogetherDialog(
+            signedIn = signedIn,
+            onSignIn = onOpenAccount,
+            onDismiss = { sheet = null },
+        )
+        SettingsSheet.Spotify -> TvSpotifyDialog(onDismiss = { sheet = null })
+        SettingsSheet.SpotifyImport -> TvSpotifyImportDialog(
+            viewModel = viewModel,
+            onDismiss = { sheet = null },
+        )
         SettingsSheet.LyricsSources -> TvLyricsSourcesDialog(onDismiss = { sheet = null })
         SettingsSheet.Update -> update?.let { TvUpdateDialog(update = it, onDismiss = { sheet = null }) }
         SettingsSheet.About -> TvAboutDialog(onDismiss = { sheet = null })
@@ -380,3 +453,10 @@ fun TvSettingsScreen(
 }
 
 private fun onOff(value: Boolean) = if (value) "On" else "Off"
+
+private fun bitPerfectLabel(mode: com.music.bitchord.data.settings.BitPerfectMode): String = when (mode) {
+    com.music.bitchord.data.settings.BitPerfectMode.OFF -> "Off"
+    com.music.bitchord.data.settings.BitPerfectMode.USB_DIRECT -> "USB Direct"
+    com.music.bitchord.data.settings.BitPerfectMode.DAP_EXCLUSIVE -> "Exclusive DAC"
+    com.music.bitchord.data.settings.BitPerfectMode.USB_ANDROID -> "Android USB DAC"
+}
